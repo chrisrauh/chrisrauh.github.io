@@ -74,12 +74,21 @@ def load(path, birth):
     return books
 
 
-def cover_html(cover_id, title):
-    if not cover_id:
-        return ""
+def cover_html(book_id, cover_id, title):
+    """Prefer the local thumbnail (fetch_covers.py --download); else Open Library."""
     alt = html.escape(f"Cover of {title}", quote=True)
-    return (f'<img src="https://covers.openlibrary.org/b/id/{int(cover_id)}-M.jpg" '
-            f'alt="{alt}" width="60" loading="lazy" />')
+    local = OUT.parent / "covers" / f"{book_id}.jpg"
+    if local.exists():
+        from PIL import Image
+
+        with Image.open(local) as img:
+            height = round(img.height * 60 / img.width)
+        return (f'<img src="covers/{html.escape(book_id)}.jpg" alt="{alt}" '
+                f'width="60" height="{height}" loading="lazy" />')
+    if cover_id:
+        return (f'<img src="https://covers.openlibrary.org/b/id/{int(cover_id)}-M.jpg" '
+                f'alt="{alt}" width="60" loading="lazy" />')
+    return ""
 
 
 def render(books):
@@ -102,7 +111,7 @@ def render(books):
             label = f' aria-label="{b["rating"]} out of 5"' if b["rating"] else ""
             rows.append(
                 "          <tr>"
-                f'<td class="cover">{cover_html(covers.get(b["id"]), b["title"])}</td>'
+                f'<td class="cover">{cover_html(b["id"], covers.get(b["id"]), b["title"])}</td>'
                 f'<td><a href="https://www.goodreads.com/book/show/{html.escape(b["id"])}">{title_html(b["title"])}</a></td>'
                 f'<td>{html.escape(b["author"])}</td>'
                 f'<td class="num">{html.escape(b["year"])}</td>'
