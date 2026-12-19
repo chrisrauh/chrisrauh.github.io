@@ -2,7 +2,7 @@
 """Look up Open Library cover IDs for the books on the shelf.
 
 Usage:
-    python3 scripts/fetch_covers.py EXPORT.csv [--retry-missing]
+    python3 scripts/fetch_covers.py EXPORT.csv [--retry-missing] [--download]
 
 Writes scripts/covers.json, mapping Goodreads Book Id to an Open Library
 cover ID (or null when none was found). Books already in the file are
@@ -11,9 +11,14 @@ https://covers.openlibrary.org/b/id/<cover id>-M.jpg for each book.
 
 Lookup order: the edition with the book's ISBN, then any edition of the
 work with that ISBN, then a title and author search.
+
+With --download, each cover is also saved as a small JPEG in
+children-books/covers/<Book Id>.jpg (needs Pillow), and the page uses those
+files instead of loading images from Open Library.
 """
 
 import argparse
+import io
 import csv
 import json
 import re
@@ -26,7 +31,11 @@ from pathlib import Path
 from build_children_books import SHELF, shelves
 
 CACHE = Path(__file__).resolve().parent / "covers.json"
+COVER_DIR = Path(__file__).resolve().parent.parent / "children-books" / "covers"
+THUMB_WIDTH = 120  # shown at 60px, so sharp on high-density screens
 UA = {"User-Agent": "cover-fetch-script/1.0"}
+# Open Library cover IDs that aren't real covers (e.g. a publisher logo); never used.
+BAD_COVERS = {14305380}
 
 
 def get_json(url):
@@ -44,7 +53,7 @@ def get_json(url):
 
 def first_cover(search):
     for doc in (search or {}).get("docs", []):
-        if doc.get("cover_i"):
+        if doc.get("cover_i") and doc["cover_i"] not in BAD_COVERS:
             return doc["cover_i"]
     return None
 
@@ -54,7 +63,7 @@ def lookup(row):
     isbns = [i for i in isbns if i]
     for isbn in isbns:
         edition = get_json(f"https://openlibrary.org/isbn/{isbn}.json")
-        covers = [c for c in (edition or {}).get("covers", []) if c and c > 0]
+        covers = [c for c in (edition or {}).get("covers", []) if c and c > 0 and c not in BAD_COVERS]
         if covers:
             return covers[0], f"edition {isbn}"
     for isbn in isbns[:1]:
@@ -68,10 +77,38 @@ def lookup(row):
     return (cover, "title search") if cover else (None, "not found")
 
 
+def download(book_id, cover_id):
+    """Save a resized copy of the cover; return True if the file exists afterwards."""
+    from PIL import Image
+
+    out = COVER_DIR / f"{book_id}.jpg"
+    if out.exists():
+        return True
+    url = f"https://covers.openlibrary.org/b/id/{int(cover_id)}-M.jpg"
+    req = urllib.request.Request(url, headers=UA)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read()
+    except (urllib.error.URLError, TimeoutError) as e:
+        print(f"  download failed for {book_id}: {e}")
+        return False
+    finally:
+        time.sleep(1)
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    if img.width < 10:  # Open Library's 1x1 placeholder
+        return False
+    if img.width > THUMB_WIDTH:
+        img = img.resize((THUMB_WIDTH, round(img.height * THUMB_WIDTH / img.width)), Image.LANCZOS)
+    COVER_DIR.mkdir(exist_ok=True)
+    img.save(out, "JPEG", quality=80, optimize=True, progressive=True)
+    return True
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("export")
     p.add_argument("--retry-missing", action="store_true", help="look up books cached as not found again")
+    p.add_argument("--download", action="store_true", help="save resized covers in children-books/covers/")
     args = p.parse_args()
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
     with open(args.export, newline="", encoding="utf-8-sig") as f:
@@ -86,6 +123,9 @@ def main():
         CACHE.write_text(json.dumps(dict(sorted(cache.items(), key=lambda kv: int(kv[0]))), indent=1) + "\n")
     found = sum(1 for r in rows if cache.get(r["Book Id"]))
     print(f"{found} of {len(rows)} books have a cover")
+    if args.download:
+        saved = sum(download(r["Book Id"], cache[r["Book Id"]]) for r in rows if cache.get(r["Book Id"]))
+        print(f"{saved} of {found} covers saved in {COVER_DIR}")
 
 
 if __name__ == "__main__":
