@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Look up Open Library cover IDs for the books on the shelf.
+
+Usage:
+    python3 scripts/fetch_covers.py EXPORT.csv [--retry-missing]
+
+Writes scripts/covers.json, mapping Goodreads Book Id to an Open Library
+cover ID (or null when none was found). Books already in the file are
+skipped, so it is safe to re-run after a new export. The page then shows
+https://covers.openlibrary.org/b/id/<cover id>-M.jpg for each book.
+
+Lookup order: the edition with the book's ISBN, then any edition of the
+work with that ISBN, then a title and author search.
+"""
+
+import argparse
+import csv
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from build_children_books import SHELF, shelves
+
+CACHE = Path(__file__).resolve().parent / "covers.json"
+UA = {"User-Agent": "cover-fetch-script/1.0"}
+
+
+def get_json(url):
+    req = urllib.request.Request(url, headers=UA)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    finally:
+        time.sleep(1)  # be polite to Open Library
+
+
+def first_cover(search):
+    for doc in (search or {}).get("docs", []):
+        if doc.get("cover_i"):
+            return doc["cover_i"]
+    return None
+
+
+def lookup(row):
+    isbns = [re.sub(r"[^0-9X]", "", row[k]) for k in ("ISBN13", "ISBN")]
+    isbns = [i for i in isbns if i]
+    for isbn in isbns:
+        edition = get_json(f"https://openlibrary.org/isbn/{isbn}.json")
+        covers = [c for c in (edition or {}).get("covers", []) if c and c > 0]
+        if covers:
+            return covers[0], f"edition {isbn}"
+    for isbn in isbns[:1]:
+        cover = first_cover(get_json(
+            f"https://openlibrary.org/search.json?isbn={isbn}&fields=cover_i&limit=5"))
+        if cover:
+            return cover, f"work {isbn}"
+    title = re.sub(r"\s*\([^()]*\)$", "", row["Title"]).split(":")[0].strip()
+    q = urllib.parse.urlencode({"title": title, "author": row["Author"], "fields": "cover_i", "limit": 5})
+    cover = first_cover(get_json(f"https://openlibrary.org/search.json?{q}"))
+    return (cover, "title search") if cover else (None, "not found")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("export")
+    p.add_argument("--retry-missing", action="store_true", help="look up books cached as not found again")
+    args = p.parse_args()
+    cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
+    with open(args.export, newline="", encoding="utf-8-sig") as f:
+        rows = [r for r in csv.DictReader(f) if SHELF in shelves(r)]
+    for row in rows:
+        bid = row["Book Id"]
+        if bid in cache and (cache[bid] or not args.retry_missing):
+            continue
+        cover, how = lookup(row)
+        cache[bid] = cover
+        print(f"{how:>16}  {row['Title'][:60]}")
+        CACHE.write_text(json.dumps(dict(sorted(cache.items(), key=lambda kv: int(kv[0]))), indent=1) + "\n")
+    found = sum(1 for r in rows if cache.get(r["Book Id"]))
+    print(f"{found} of {len(rows)} books have a cover")
+
+
+if __name__ == "__main__":
+    main()
