@@ -13,6 +13,7 @@ ages and is not written to the page.
 import argparse
 import csv
 import html
+import json
 import re
 from datetime import date
 from pathlib import Path
@@ -24,6 +25,7 @@ LEVELS = [  # (shelf, label), youngest first
     ("_young-adult-13-18", "Young adult"),
 ]
 OUT = Path(__file__).resolve().parent.parent / "children-books" / "index.html"
+COVERS = Path(__file__).resolve().parent / "covers.json"  # from fetch_covers.py
 
 
 def parse_date(value):
@@ -72,7 +74,16 @@ def load(path, birth):
     return books
 
 
+def cover_html(cover_id, title):
+    if not cover_id:
+        return ""
+    alt = html.escape(f"Cover of {title}", quote=True)
+    return (f'<img src="https://covers.openlibrary.org/b/id/{int(cover_id)}-M.jpg" '
+            f'alt="{alt}" width="60" loading="lazy" />')
+
+
 def render(books):
+    covers = json.loads(COVERS.read_text()) if COVERS.exists() else {}
     ages = sorted({b["age"] for b in books})
     first = min(b["when"] for b in books).year
     last = max(b["when"] for b in books).year
@@ -91,6 +102,7 @@ def render(books):
             label = f' aria-label="{b["rating"]} out of 5"' if b["rating"] else ""
             rows.append(
                 "          <tr>"
+                f'<td class="cover">{cover_html(covers.get(b["id"]), b["title"])}</td>'
                 f'<td><a href="https://www.goodreads.com/book/show/{html.escape(b["id"])}">{title_html(b["title"])}</a></td>'
                 f'<td>{html.escape(b["author"])}</td>'
                 f'<td class="num">{html.escape(b["year"])}</td>'
@@ -104,7 +116,7 @@ def render(books):
     <div class="table-wrap">
       <table class="wikitable">
         <thead>
-          <tr><th class="c-title">Title</th><th class="c-author">Author</th><th class="c-year">Published</th><th class="c-level">Level</th><th class="c-rating">Rating</th></tr>
+          <tr><th class="c-cover">Cover</th><th class="c-title">Title</th><th class="c-author">Author</th><th class="c-year">Published</th><th class="c-level">Level</th><th class="c-rating">Rating</th></tr>
         </thead>
         <tbody>
 {chr(10).join(rows)}
@@ -171,8 +183,9 @@ def render(books):
         width: 100%;
         min-width: 560px;
       }}
-      .c-title {{ width: 40%; }}
-      .c-author {{ width: 24%; }}
+      .c-cover {{ width: 8%; }}
+      .c-title {{ width: 35%; }}
+      .c-author {{ width: 21%; }}
       .c-year {{ width: 10%; }}
       .c-level {{ width: 13%; }}
       .c-rating {{ width: 13%; }}
@@ -183,6 +196,8 @@ def render(books):
       }}
       .wikitable th {{ background: #eaecf0; text-align: center; }}
       .num {{ text-align: right; }}
+      .cover {{ text-align: center; }}
+      .cover img {{ display: block; margin: 0 auto; height: auto; }}
       .rating {{ white-space: nowrap; color: #72777d; }}
       .series {{ color: #54595d; }}
       .notes {{ font-size: 0.875em; }}
@@ -203,6 +218,7 @@ def render(books):
     <ul class="notes">
       <li>Ages are worked out from the date each book was logged as read. A few books read more than once appear only once, under the date Goodreads kept. The few with no read date are placed by the date they were added.</li>
       <li><b>Level</b> is the shelf I put the book on: Children's, Middle grade or Young adult. It is blank for books I didn't shelve that way.</li>
+      <li>Covers are from <a href="https://openlibrary.org/">Open Library</a> and may show a different edition from the one we read.</li>
       <li><b>Rating</b> is my own, out of five stars, and is blank for books I didn't rate.</li>
     </ul>
     </main>
