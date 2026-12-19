@@ -26,3 +26,6 @@ Temporary Items
 .apdisk
 # Goodreads exports (contain the whole library, reviews and notes)
 *.csv
+
+# Python bytecode
+__pycache__/
