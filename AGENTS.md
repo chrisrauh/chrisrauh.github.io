@@ -10,5 +10,7 @@ This repository is the personal website of Christian Rauh. GitHub Pages serves i
 
 ## Git
 
-- Commit as Christian Rauh. In a cloud session, the environment variables of the cloud environment set the identity and stop commit signing. Do not change them.
+- Commit with the identity of the session owner: the person who started the session.
+  - In a cloud session, the environment variables of the session owner's cloud environment can set the identity and stop commit signing. If they do, do not change them.
+  - If the identity is not the session owner's, ask the session owner for their name and email. Set them with `git config user.name` and `git config user.email` in this repository.
 - Each change goes into `master` through a pull request. Do not merge pull requests.
