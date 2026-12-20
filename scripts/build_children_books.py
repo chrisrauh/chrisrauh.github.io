@@ -28,6 +28,36 @@ OUT = Path(__file__).resolve().parent.parent / "children-books" / "index.html"
 COVERS = Path(__file__).resolve().parent / "covers.json"  # from fetch_covers.py
 
 
+HIGHLIGHT_SCRIPT = """    <script>
+      // A personal link (?born=YYYY-MM-DD) highlights the one book read when my
+      // daughter was closest to the reader's age today. The birthdate stays in
+      // the link; nothing personal is stored in this page.
+      function highlightBook(born) {
+        document.querySelectorAll("tr.your-book").forEach(function (tr) { tr.classList.remove("your-book"); });
+        document.querySelectorAll(".your-book-tag").forEach(function (t) { t.remove(); });
+        var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(born || "");
+        if (!m) return null;
+        var now = new Date();
+        var months = (now.getFullYear() - m[1]) * 12 + (now.getMonth() + 1 - m[2]) - (now.getDate() < +m[3] ? 1 : 0);
+        var best = null, bestDiff = Infinity;
+        document.querySelectorAll("tr[data-age-months]").forEach(function (tr) {
+          var diff = Math.abs(+tr.dataset.ageMonths - months);
+          if (diff < bestDiff) { best = tr; bestDiff = diff; }
+        });
+        if (!best) return null;
+        best.classList.add("your-book");
+        var tag = document.createElement("span");
+        tag.className = "your-book-tag";
+        tag.textContent = "Your age";
+        best.cells[1].appendChild(tag);
+        best.scrollIntoView({ block: "center" });
+        return best;
+      }
+      highlightBook(new URLSearchParams(location.search).get("born"));
+    </script>
+"""
+
+
 def parse_date(value):
     y, m, d = (int(p) for p in value.split("/"))
     return date(y, m, d)
@@ -35,6 +65,11 @@ def parse_date(value):
 
 def age_on(birth, day):
     return day.year - birth.year - ((day.month, day.day) < (birth.month, birth.day))
+
+
+def months_on(birth, day):
+    """Whole months of age: coarse on purpose, so the page can't reveal a birthdate."""
+    return (day.year - birth.year) * 12 + day.month - birth.month - (day.day < birth.day)
 
 
 def shelves(row):
@@ -70,6 +105,7 @@ def load(path, birth):
                 "rating": rating,
                 "when": when,
                 "age": age_on(birth, when),
+                "months": months_on(birth, when),
             })
     return books
 
@@ -110,7 +146,7 @@ def render(books):
             stars = "★" * b["rating"] + "☆" * (5 - b["rating"]) if b["rating"] else ""
             label = f' aria-label="{b["rating"]} out of 5"' if b["rating"] else ""
             rows.append(
-                "          <tr>"
+                f'          <tr data-age-months="{b["months"]}">'
                 f'<td class="cover">{cover_html(b["id"], covers.get(b["id"]), b["title"])}</td>'
                 f'<td><a href="https://www.goodreads.com/book/show/{html.escape(b["id"])}">{title_html(b["title"])}</a></td>'
                 f'<td>{html.escape(b["author"])}</td>'
@@ -210,6 +246,19 @@ def render(books):
       .rating {{ white-space: nowrap; color: #72777d; }}
       .series {{ color: #54595d; }}
       .notes {{ font-size: 0.875em; }}
+      h2 {{ scroll-margin-top: 1em; }}
+      tr.your-book td {{ background: #eaf3ff; }}
+      tr.your-book {{ outline: 3px solid #36c; outline-offset: -1px; }}
+      .your-book-tag {{
+        display: inline-block;
+        margin-left: 0.4em;
+        padding: 0 0.4em;
+        background: #36c;
+        color: #fff;
+        font-size: 0.8em;
+        font-style: normal;
+        border-radius: 2px;
+      }}
     </style>
   </head>
   <body>
@@ -231,7 +280,7 @@ def render(books):
       <li><b>Rating</b> is my own, out of five stars, and is blank for books I didn't rate.</li>
     </ul>
     </main>
-  </body>
+{HIGHLIGHT_SCRIPT}  </body>
 </html>
 """
 
@@ -240,12 +289,13 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("export", help="Goodreads library export CSV")
     p.add_argument("--birthdate", required=True, help="YYYY-MM-DD")
+    p.add_argument("--out", type=Path, default=OUT, help=f"output file (default {OUT})")
     args = p.parse_args()
     birth = date.fromisoformat(args.birthdate)
     books = load(args.export, birth)
     OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(render(books), encoding="utf-8")
-    print(f"Wrote {len(books)} books to {OUT}")
+    args.out.write_text(render(books), encoding="utf-8")
+    print(f"Wrote {len(books)} books to {args.out}")
 
 
 if __name__ == "__main__":
