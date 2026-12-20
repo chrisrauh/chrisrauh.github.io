@@ -29,27 +29,43 @@ COVERS = Path(__file__).resolve().parent / "covers.json"  # from fetch_covers.py
 
 
 HIGHLIGHT_SCRIPT = """    <script>
-      // A personal link (?born=YYYY-MM-DD) highlights the one book read when my
-      // daughter was closest to the reader's age today. The birthdate stays in
-      // the link; nothing personal is stored in this page.
+      // With a personal link (?born=YYYY-MM-DD), highlight the one book read when
+      // my daughter was closest to the reader's age today, and scroll to it.
+      // Without one, highlight in each age section the book read closest to that
+      // age (N years, 0 months). Ages are whole months, so no birthdate is exposed.
+      function closest(rows, months) {
+        var best = null, bestDiff = Infinity;
+        rows.forEach(function (tr) {
+          var diff = Math.abs(+tr.dataset.ageMonths - months);
+          if (diff < bestDiff) { best = tr; bestDiff = diff; }
+        });
+        return best;
+      }
+      function mark(tr, label) {
+        tr.classList.add("your-book");
+        var tag = document.createElement("span");
+        tag.className = "your-book-tag";
+        tag.textContent = label;
+        tr.cells[1].appendChild(tag);
+      }
       function highlightBook(born) {
         document.querySelectorAll("tr.your-book").forEach(function (tr) { tr.classList.remove("your-book"); });
         document.querySelectorAll(".your-book-tag").forEach(function (t) { t.remove(); });
         var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(born || "");
-        if (!m) return null;
+        if (!m) {
+          document.querySelectorAll("h2[id^=age-]").forEach(function (h) {
+            var age = +h.id.slice(4);
+            var table = h.nextElementSibling.nextElementSibling;
+            var best = closest(table.querySelectorAll("tr[data-age-months]"), age * 12);
+            if (best) mark(best, "Age " + age);
+          });
+          return null;
+        }
         var now = new Date();
         var months = (now.getFullYear() - m[1]) * 12 + (now.getMonth() + 1 - m[2]) - (now.getDate() < +m[3] ? 1 : 0);
-        var best = null, bestDiff = Infinity;
-        document.querySelectorAll("tr[data-age-months]").forEach(function (tr) {
-          var diff = Math.abs(+tr.dataset.ageMonths - months);
-          if (diff < bestDiff) { best = tr; bestDiff = diff; }
-        });
+        var best = closest(document.querySelectorAll("tr[data-age-months]"), months);
         if (!best) return null;
-        best.classList.add("your-book");
-        var tag = document.createElement("span");
-        tag.className = "your-book-tag";
-        tag.textContent = "Your age";
-        best.cells[1].appendChild(tag);
+        mark(best, "Your age");
         best.scrollIntoView({ block: "center" });
         return best;
       }
@@ -276,6 +292,7 @@ def render(books):
     <ul class="notes">
       <li>Ages are worked out from the date each book was logged as read. A few books read more than once appear only once, under the date Goodreads kept. The few with no read date are placed by the date they were added.</li>
       <li><b>Level</b> is the shelf I put the book on: Children's, Middle grade or Young adult. It is blank for books I didn't shelve that way.</li>
+      <li>In each age, the highlighted book is the one read closest to that age, to the nearest month.</li>
       <li>Covers are from <a href="https://openlibrary.org/">Open Library</a> and may show a different edition from the one we read.</li>
       <li><b>Rating</b> is my own, out of five stars, and is blank for books I didn't rate.</li>
     </ul>
