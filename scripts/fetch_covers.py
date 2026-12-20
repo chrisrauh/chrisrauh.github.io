@@ -38,17 +38,28 @@ UA = {"User-Agent": "cover-fetch-script/1.0"}
 BAD_COVERS = {14305380}
 
 
-def get_json(url):
+class Unavailable(Exception):
+    """Open Library didn't answer after several tries."""
+
+
+def get_json(url, tries=3):
     req = urllib.request.Request(url, headers=UA)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
-        raise
-    finally:
-        time.sleep(1)  # be polite to Open Library
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            if e.code < 500 and e.code != 429:
+                raise
+            err = e
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+            err = e
+        finally:
+            time.sleep(1)  # be polite to Open Library
+        time.sleep(5 * (attempt + 1))
+    raise Unavailable(f"{url}: {err}")
 
 
 def first_cover(search):
@@ -117,7 +128,11 @@ def main():
         bid = row["Book Id"]
         if bid in cache and (cache[bid] or not args.retry_missing):
             continue
-        cover, how = lookup(row)
+        try:
+            cover, how = lookup(row)
+        except Unavailable as e:
+            print(f"{'unavailable':>16}  {row['Title'][:60]}  ({e})")
+            continue
         cache[bid] = cover
         print(f"{how:>16}  {row['Title'][:60]}")
         CACHE.write_text(json.dumps(dict(sorted(cache.items(), key=lambda kv: int(kv[0]))), indent=1) + "\n")
