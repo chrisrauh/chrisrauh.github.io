@@ -29,7 +29,7 @@ COVERS = Path(__file__).resolve().parent / "covers.json"  # from fetch_covers.py
 
 
 # Birth year and month (no day, no names) of the readers the page highlights by default.
-READERS = ["2016-12", "2012-12", "2021-06"]
+READERS = ["2016-12", "2021-06"]
 
 HIGHLIGHT_SCRIPT = """    <script>
       // With a personal link (?born=YYYY-MM-DD), highlight the one book read when
@@ -297,7 +297,7 @@ def render(books):
     <ul class="notes">
       <li>Ages are worked out from the date each book was logged as read. A few books read more than once appear only once, under the date Goodreads kept. The few with no read date are placed by the date they were added.</li>
       <li><b>Level</b> is the shelf I put the book on: Children's, Middle grade or Young adult. It is blank for books I didn't shelve that way.</li>
-      <li>The highlighted books are the ones read at the age closest to each of my nieces' and nephew's ages today, to the nearest month.</li>
+      <li>The highlighted books are the ones read at the age closest to my niece's and nephew's ages today, to the nearest month.</li>
       <li>Covers are from <a href="https://openlibrary.org/">Open Library</a> and may show a different edition from the one we read.</li>
       <li><b>Rating</b> is my own, out of five stars, and is blank for books I didn't rate.</li>
     </ul>
