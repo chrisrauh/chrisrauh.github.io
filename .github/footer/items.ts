@@ -10,7 +10,7 @@ export type CleanResult = "clean" | "changed" | "would-change";
 export function itemFromEvent(eventName: string, payload: any): Item | null {
   switch (eventName) {
     case "issues": return { kind: "issue", apiUrl: payload.issue.url, htmlUrl: payload.issue.html_url };
-    case "pull_request_target": return { kind: "pull", apiUrl: payload.pull_request.url, htmlUrl: payload.pull_request.html_url };
+    case "pull_request": return { kind: "pull", apiUrl: payload.pull_request.url, htmlUrl: payload.pull_request.html_url };
     case "issue_comment": return { kind: "issue_comment", apiUrl: payload.comment.url, htmlUrl: payload.comment.html_url };
     case "pull_request_review_comment": return { kind: "review_comment", apiUrl: payload.comment.url, htmlUrl: payload.comment.html_url };
     case "pull_request_review": return { kind: "review", apiUrl: `${payload.pull_request.url}/reviews/${payload.review.id}`, htmlUrl: payload.review.html_url };
